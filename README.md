@@ -1,6 +1,6 @@
 # commerse-os
 
-[![CI](https://github.com/DmitrySiniukov/commerse-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DmitrySiniukov/commerse-os/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/dsiniukov/commerse-os/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsiniukov/commerse-os/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A local full-stack order and inventory back office. It keeps stock consistent under concurrent orders, processes each order asynchronously in a separate worker, and stays safe when the same message is delivered more than once.
@@ -56,7 +56,7 @@ Tests: Pytest, Vitest with Testing Library, and Cypress. Versions are pinned in 
 To run the demo you need Git and Docker with Docker Compose 2.24.4 or newer (for example, a current Docker Desktop). Node.js, Python, and Make are not needed to run it.
 
 ```bash
-git clone https://github.com/DmitrySiniukov/commerse-os.git
+git clone https://github.com/dsiniukov/commerse-os.git
 cd commerse-os
 docker compose up --build
 ```
