@@ -44,8 +44,7 @@ design-handoff/
 .idea/
 .vscode/
 
-# Agents
-AGENTS.md
+# Local agent tooling. AGENTS.md and CLAUDE.md are tracked repository instructions.
 .agents/
 .codex/
 .cursor/
