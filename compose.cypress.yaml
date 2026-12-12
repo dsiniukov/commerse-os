@@ -1,0 +1,13 @@
+# Isolated ports for the Cypress project. Use it through the Makefile (make e2e-up),
+# which sets the project name, the image prefix and these ports. The defaults match
+# project commerse-os-cypress. This file does not change the default demo project.
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:${E2E_WEB_PORT:-3100}:80"
+  api:
+    ports: !override
+      - "127.0.0.1:${E2E_API_PORT:-8100}:8000"
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1:${E2E_RABBITMQ_PORT:-15673}:15672"

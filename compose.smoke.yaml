@@ -1,0 +1,13 @@
+# Disposable clean-start ports. Use it through the Makefile (make clean-start and
+# make clean-start-down), which always passes -p commerse-os-smoke. Never run
+# "down -v" with this file without an explicit -p: the default project is the demo.
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:${SMOKE_WEB_PORT:-3200}:80"
+  api:
+    ports: !override
+      - "127.0.0.1:${SMOKE_API_PORT:-8200}:8000"
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1:${SMOKE_RABBITMQ_PORT:-15674}:15672"

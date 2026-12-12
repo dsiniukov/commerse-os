@@ -1,0 +1,162 @@
+name: CI
+
+# Continuous integration only. Nothing here deploys, publishes images or packages,
+# creates releases or tags, or needs secrets.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to full commit SHAs. The comment names the release.
+jobs:
+  backend:
+    name: Backend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          # Throwaway credentials for this job's own service container.
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: commerse_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d commerse_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7.4.12-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+      - name: Install the locked environment
+        working-directory: backend
+        run: uv sync --locked --group dev
+      - name: Lint and format
+        working-directory: backend
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+      - name: Pytest
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://ci:ci-only@127.0.0.1:5432/commerse_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+          # A closed port: publishing must fail fast and stay bounded.
+          CELERY_BROKER_URL: amqp://guest:guest@127.0.0.1:1//
+        run: uv run --locked pytest
+
+  frontend:
+    name: Frontend quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Lint, typecheck, Vitest and the build never run Cypress.
+      CYPRESS_INSTALL_BINARY: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Lint
+        run: make lint-frontend
+      - name: Typecheck
+        run: make typecheck
+      - name: Vitest
+        run: make test-frontend
+      - name: Production build
+        run: make build
+
+  integration:
+    name: Full stack and Cypress
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      E2E_PROJECT: commerse-os-cypress
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Cache the Cypress binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/Cypress
+          key: cypress-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - name: Validate Compose files
+        run: make compose-config
+      - name: Install Cypress
+        run: |
+          npm --prefix frontend ci --no-audit --no-fund
+          cd frontend && npx cypress verify
+      - name: Cypress system libraries (Ubuntu 24.04)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk2.0-0t64 libgtk-3-0t64 libgbm-dev libnotify-dev \
+            libnss3 libxss1 libasound2t64 libxtst6 xauth xvfb
+      - name: Start the isolated stack and wait for API, frontend and worker
+        run: make e2e-up
+      - name: Real broker and worker path
+        run: make e2e-broker
+      - name: Cypress smoke, API, and browser
+        env:
+          CYPRESS_BASE_URL: http://127.0.0.1:3100
+          COMMERSE_E2E_PROJECT: commerse-os-cypress
+        run: |
+          npm --prefix frontend run cy:smoke
+          make e2e-api
+          make e2e-ui
+      - name: Collect service logs
+        if: failure() || cancelled()
+        run: make e2e-logs > compose-logs.txt 2>&1 || true
+      - name: Upload diagnostics
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics
+          path: |
+            compose-logs.txt
+            frontend/cypress/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Remove the isolated stack
+        if: always()
+        run: make e2e-down

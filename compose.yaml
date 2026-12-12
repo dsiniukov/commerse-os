@@ -1,0 +1,160 @@
+name: commerse-os
+
+# Requires Docker Compose 2.24.4 or newer (the overlays use !override).
+# COMMERSE_IMAGE_PREFIX lets a disposable project build its own image tags instead
+# of replacing the demo's. The default keeps the demo's commerse-os-* tags.
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://commerse:commerse-demo@postgres:5432/commerse
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: amqp://commerse:commerse-demo@rabbitmq:5672//
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: commerse
+      POSTGRES_PASSWORD: commerse-demo
+      POSTGRES_DB: commerse
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commerse -d commerse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4.12-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    # RabbitMQ names its node rabbit@<hostname> and keeps queues under that name.
+    # A fixed hostname keeps durable messages when the container is recreated.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: commerse
+      RABBITMQ_DEFAULT_PASS: commerse-demo
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+    restart: unless-stopped
+
+  init:
+    build:
+      context: ./backend
+    image: ${COMMERSE_IMAGE_PREFIX:-commerse-os}-backend:0.1.0
+    pull_policy: build
+    environment:
+      <<: *backend-env
+    command: ["sh", "-c", "alembic upgrade head && python -m app.scripts.seed"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: ${COMMERSE_IMAGE_PREFIX:-commerse-os}-backend:0.1.0
+    build:
+      context: ./backend
+    pull_policy: build
+    environment:
+      <<: *backend-env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    image: ${COMMERSE_IMAGE_PREFIX:-commerse-os}-backend:0.1.0
+    build:
+      context: ./backend
+    pull_policy: build
+    environment:
+      <<: *backend-env
+    command:
+      [
+        "celery",
+        "-A",
+        "app.core.celery_app:celery_app",
+        "worker",
+        "--loglevel=info",
+        "--pool=prefork",
+        "--concurrency=2",
+        "--prefetch-multiplier=1",
+      ]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # The worker answers a broadcast ping once it has connected and consumes.
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A app.core.celery_app:celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 > /dev/null",
+        ]
+      interval: 20s
+      timeout: 15s
+      retries: 6
+      start_period: 30s
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    image: ${COMMERSE_IMAGE_PREFIX:-commerse-os}-frontend:0.1.0
+    pull_policy: build
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  rabbitmq_data:

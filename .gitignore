@@ -1,0 +1,51 @@
+# Secrets. .env.example is the documented demo template and stays tracked.
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.vite/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+frontend/cypress/screenshots/
+frontend/cypress/videos/
+frontend/cypress/downloads/
+frontend/cypress/reports/
+
+# Design reference kept on disk. It is not part of the public application.
+design-handoff/
+
+# Owner's private notes and drafts, kept on disk only.
+/private/
+
+# Local tooling and OS files
+.DS_Store
+*.log
+.idea/
+.vscode/
+
+# Agents
+AGENTS.md
+.agents/
+.codex/
+.cursor/

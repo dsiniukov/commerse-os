@@ -1,0 +1,47 @@
+[project]
+name = "commerse-os"
+version = "0.1.0"
+description = "Local B2B order and inventory management proof of concept"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.14",
+    "celery==5.7.0",
+    "fastapi>=0.115",
+    "kombu>=5.7,<6",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2",
+    "pydantic-settings>=2",
+    "redis>=5",
+    "sqlalchemy>=2.0",
+    "uvicorn[standard]>=0.32",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "httpx2>=2.18.0",
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/**/router.py" = ["B008"]
+"app/api/health.py" = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
